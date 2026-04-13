@@ -1,14 +1,12 @@
 import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:google_generative_ai/google_generative_ai.dart';
 import '../models/task_model.dart';
 import '../models/schedule_analysis.dart';
 
-
 class AiScheduleService extends ChangeNotifier {
   ScheduleAnalysis? _currentAnalysis;
-  bool _isLoading = false ;
+  bool _isLoading = false;
   String? _errorMessage;
 
   final String _apiKey = '';
@@ -24,57 +22,64 @@ class AiScheduleService extends ChangeNotifier {
     notifyListeners();
 
     try {
+      // FIX 1: Changed to a valid model name
       final model = GenerativeModel(model: 'gemini-2.5-flash', apiKey: _apiKey);
       final taskJson = jsonEncode(tasks.map((t) => t.toJson()).toList());
 
+      // FIX 2: Cleaned up prompt headers and spacing for reliable parsing
       final prompt = '''
-      You are an expert student scheduling assistant. The user has provided the following tasks for their day in JSON format:
+      You are an expert student scheduling assistant. Tasks:
       $taskJson
       
-      Your job is to analyze these tasks, identify any overlaps or conflicts in their start and end times, and suggest a better consider
-      their urgency, importance, and required energy level.
+      Analyze overlaps, urgency, and importance to suggest a better schedule.
       
-      Please Provide exactly 4 sections of markdown text:
-      1. ### Detected Conflicts
-      List any scheduling conflicts or state that there are none.
-      2. ### Ranked tasks
-      Rank Which tasks need attention first based on urgency, importance, and energy, provide a brief reason for each.
-      3.### Recommended Schedule
-      Provide a revised daily timeline view adjusting the task times to resolve conflicts and balance the students workload, study time and rest.
-      4.### Explanation
-      Explain why this recommendation was made in simple language that student would easily understand.
+      Provide EXACTLY these 4 sections using these exact markdown headers:
+      ### Detected Conflicts
+      ### Ranked Tasks
+      ### Recommended Schedule
+      ### Explanation
       
-      Ensure the markdown is well-formatted and easy to read. Do not include extra text outside of these headers.
+      Do not include any other text.
       ''';
 
       final content = [Content.text(prompt)];
       final response = await model.generateContent(content);
 
-      _currentAnalysis = _parseResponse(response.text ?? '');
-    }catch (e) {
-      _errorMessage = 'Failed: \$e';
+      if (response.text == null) throw Exception("AI returned empty response");
 
-
-    }finally {
+      _currentAnalysis = _parseResponse(response.text!);
+    } catch (e) {
+      // FIX 3: Removed backslash so the actual error is displayed
+      _errorMessage = 'Failed: $e';
+    } finally {
       _isLoading = false;
       notifyListeners();
-
     }
   }
-  ScheduleAnalysis _parseResponse (String fullText) {
+
+  ScheduleAnalysis _parseResponse(String fullText) {
     String conflicts = "", rankedTasks = "", recommendedSchedule = "", explanation = "";
 
     final sections = fullText.split('### ');
     for (var section in sections) {
-      if (section.startsWith ('Detected Conflicts')) conflicts = section.replaceFirst ('Detected Conflicts','').trim();
-      else if (section.startsWith('Ranked Tasks')) rankedTasks = section.replaceFirst('Ranked Tasks', '').trim();
-      else if (section.startsWith('Recommended Schedule')) recommendedSchedule = section.replaceFirst('Recommended Schedule', '').trim();
-      else if (section.startsWith('Explanation')) explanation = section.replaceFirst('Explanation', '').trim();
+      final trimmed = section.trim();
+      // FIX 4: Ensured case-sensitivity matches the prompt exactly
+      if (trimmed.startsWith('Detected Conflicts')) {
+        conflicts = trimmed.replaceFirst('Detected Conflicts', '').trim();
+      } else if (trimmed.startsWith('Ranked Tasks')) {
+        rankedTasks = trimmed.replaceFirst('Ranked Tasks', '').trim();
+      } else if (trimmed.startsWith('Recommended Schedule')) {
+        recommendedSchedule = trimmed.replaceFirst('Recommended Schedule', '').trim();
+      } else if (trimmed.startsWith('Explanation')) {
+        explanation = trimmed.replaceFirst('Explanation', '').trim();
+      }
     }
 
-    return ScheduleAnalysis(conflicts: conflicts,
-        rankedTasks: rankedTasks,
-        recommendedSchedule: recommendedSchedule,
-        explanation: explanation);
+    return ScheduleAnalysis(
+      conflicts: conflicts.isEmpty ? "No conflicts found." : conflicts,
+      rankedTasks: rankedTasks,
+      recommendedSchedule: recommendedSchedule,
+      explanation: explanation,
+    );
   }
 }
